@@ -18,8 +18,10 @@
 package generator
 
 import (
+	"fmt"
 	"io"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -165,6 +167,119 @@ func BenchmarkWithRandomData(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestObjectNameLength(t *testing.T) {
+	// Unconfigured names keep the original format.
+	def, err := New(WithRandomData().Apply(), WithPrefixSize(0), WithSize(64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		obj := def.Object()
+		if !strings.HasSuffix(obj.Name, ".rnd") {
+			t.Fatalf("default object name %q missing .rnd suffix", obj.Name)
+		}
+	}
+
+	for _, tc := range []struct {
+		name      string
+		opts      []Option
+		prefixLen int
+	}{
+		{name: "no-prefix", opts: []Option{WithPrefixSize(0)}, prefixLen: 0},
+		{name: "random-prefix", opts: []Option{WithPrefixSize(8)}, prefixLen: 9},
+		{name: "custom-prefix", opts: []Option{WithCustomPrefix("my/prefix"), WithPrefixSize(8)}, prefixLen: 19},
+		{name: "custom-prefix-no-random", opts: []Option{WithCustomPrefix("abc")}, prefixLen: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const wantLen = 64
+			opts := append([]Option{WithRandomData().Apply(), WithSize(64), WithObjNameLength(wantLen)}, tc.opts...)
+			src, err := New(opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := map[string]struct{}{}
+			for i := 1; i <= 100; i++ {
+				obj := src.Object()
+				if len(obj.Name) != wantLen {
+					t.Fatalf("object name %q has length %d, want %d", obj.Name, len(obj.Name), wantLen)
+				}
+				key := obj.Name
+				if idx := strings.LastIndex(key, "/"); idx >= 0 {
+					key = key[idx+1:]
+				}
+				if !strings.HasPrefix(key, fmt.Sprintf("%d.", i)) || !strings.HasSuffix(key, ".rnd") {
+					t.Fatalf("object name %q does not follow <counter>.<random>.rnd", obj.Name)
+				}
+				seen[obj.Name] = struct{}{}
+			}
+			if len(seen) < 90 {
+				t.Fatalf("only %d unique names out of 100", len(seen))
+			}
+		})
+	}
+
+	// Random lengths stay within [1, 1024] and cover a wide range.
+	for _, tc := range []struct {
+		name string
+		opts []Option
+	}{
+		{name: "rand-no-prefix", opts: []Option{WithPrefixSize(0)}},
+		{name: "rand-prefix", opts: []Option{WithPrefixSize(8)}},
+		{name: "rand-custom-prefix", opts: []Option{WithCustomPrefix("abc"), WithPrefixSize(8)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := append([]Option{WithRandomData().Apply(), WithSize(64), WithRandomObjNameLength(true)}, tc.opts...)
+			src, err := New(opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			minLen, maxLen := 1<<30, 0
+			for range 2000 {
+				obj := src.Object()
+				if len(obj.Name) < 1 || len(obj.Name) > maxObjectNameLen {
+					t.Fatalf("object name length %d outside [1, %d]", len(obj.Name), maxObjectNameLen)
+				}
+				key := obj.Name
+				if idx := strings.LastIndex(key, "/"); idx >= 0 {
+					key = key[idx+1:]
+				}
+				if !strings.HasSuffix(key, ".rnd") || strings.Count(key, ".") != 2 {
+					t.Fatalf("object name %q does not follow <counter>.<random>.rnd", obj.Name)
+				}
+				minLen = min(minLen, len(obj.Name))
+				maxLen = max(maxLen, len(obj.Name))
+			}
+			if maxLen-minLen < 500 {
+				t.Fatalf("random lengths too narrow: min=%d max=%d", minLen, maxLen)
+			}
+		})
+	}
+
+	// Both options together must be rejected.
+	if _, err := New(WithObjNameLength(64), WithRandomObjNameLength(true)); err == nil {
+		t.Fatal("expected error when both obj.len and obj.randlen are set")
+	}
+	if _, err := New(WithRandomObjNameLength(true), WithObjNameLength(64)); err == nil {
+		t.Fatal("expected error when both obj.len and obj.randlen are set")
+	}
+	if _, err := NewFn(WithObjNameLength(64), WithRandomObjNameLength(true)); err == nil {
+		t.Fatal("expected error from NewFn when both obj.len and obj.randlen are set")
+	}
+
+	// Invalid lengths.
+	for _, n := range []int{0, -1, 1025} {
+		if _, err := New(WithObjNameLength(n)); err == nil {
+			t.Fatalf("expected error for obj.len=%d", n)
+		}
+	}
+	if _, err := New(WithObjNameLength(9), WithPrefixSize(8)); err == nil {
+		t.Fatal("expected error when obj.len is not larger than the prefix")
+	}
+	if _, err := New(WithObjNameLength(12), WithCustomPrefix("abcd")); err == nil {
+		t.Fatal("expected error when obj.len is not larger than the custom prefix")
 	}
 }
 

@@ -19,11 +19,20 @@ package generator
 
 import (
 	"errors"
+	"fmt"
 	"math/rand"
 	"path"
+	"strings"
 
 	hist "github.com/jfsmig/prng/histogram"
 )
+
+// maxObjectNameLen is the maximum object key length supported by S3.
+const maxObjectNameLen = 1024
+
+// minObjectNameLen is the shortest name the "<counter>.<random>.rnd" format
+// can produce with a single digit counter.
+const minObjectNameLen = len("1.") + 1 + len(".rnd")
 
 // Options provides options.
 // Use WithXXX functions to set them.
@@ -35,6 +44,8 @@ type Options struct {
 	totalSize    int64
 	randomPrefix int
 	randSize     bool
+	objNameLen   int
+	randObjLen   bool
 
 	// Activates the use of a distribution of sizes
 	flagSizesDistribution bool
@@ -68,6 +79,60 @@ func (o Options) GeneratePrefix() string {
 	rng := rand.New(rand.NewSource(int64(rand.Uint64())))
 	randASCIIBytes(b, rng)
 	return path.Join(o.customPrefix, string(b))
+}
+
+// getObjectName returns the key portion of an object name generated according
+// to the configured options. The returned key never includes the prefix.
+// The name keeps the default "<counter>.<random>.rnd" format; only the length
+// of the random part is adjusted to honor the requested total length.
+func (o Options) getObjectName(counter uint64, prefix string, rng *rand.Rand) string {
+	overhead := 0
+	if prefix != "" {
+		overhead = len(prefix) + 1
+	}
+	counterStr := fmt.Sprintf("%d.", counter)
+	// Length taken by the fixed parts "<counter>." and ".rnd".
+	fixed := len(counterStr) + len(".rnd")
+
+	keyLen := o.objNameLen - overhead
+	if o.randObjLen {
+		keyLen = minObjectNameLen + rng.Intn(maxObjectNameLen-overhead-minObjectNameLen+1)
+	}
+	randLen := keyLen - fixed
+	if randLen < 0 {
+		// The counter outgrew the requested length; keep the format and
+		// let the name be longer than requested.
+		randLen = 0
+	}
+	b := make([]byte, randLen)
+	randASCIIBytes(b, rng)
+	return counterStr + string(b) + ".rnd"
+}
+
+// prefixLength reports the length of the prefix that will be generated.
+func (o Options) prefixLength() int {
+	if o.randomPrefix <= 0 {
+		return len(o.customPrefix)
+	}
+	return len(path.Join(o.customPrefix, strings.Repeat("a", o.randomPrefix)))
+}
+
+// validate checks the combinations of options after all options have been applied.
+func (o Options) validate() error {
+	if o.objNameLen > 0 && o.randObjLen {
+		return errors.New("obj.len and obj.randlen cannot be used together")
+	}
+	overhead := o.prefixLength()
+	if overhead > 0 {
+		overhead++
+	}
+	if o.objNameLen > 0 && o.objNameLen <= overhead+minObjectNameLen {
+		return fmt.Errorf("obj.len must be at least %d with the configured prefix", overhead+minObjectNameLen+1)
+	}
+	if o.randObjLen && overhead >= maxObjectNameLen {
+		return errors.New("prefix is too long for random object name lengths")
+	}
+	return nil
 }
 
 func defaultOptions() Options {
@@ -158,6 +223,34 @@ func WithPrefixSize(n int) Option {
 			return errors.New("WithPrefixSize: size must be >= 0 and <= 16")
 		}
 		o.randomPrefix = n
+		return nil
+	}
+}
+
+// WithObjNameLength sets a fixed total object name length, including the prefix.
+func WithObjNameLength(n int) Option {
+	return func(o *Options) error {
+		if n <= 0 {
+			return errors.New("WithObjNameLength: length must be > 0")
+		}
+		if n > maxObjectNameLen {
+			return fmt.Errorf("WithObjNameLength: length must be <= %d", maxObjectNameLen)
+		}
+		if o.randObjLen {
+			return errors.New("obj.len and obj.randlen cannot be used together")
+		}
+		o.objNameLen = n
+		return nil
+	}
+}
+
+// WithRandomObjNameLength randomizes the total object name length between 1 and 1024.
+func WithRandomObjNameLength(b bool) Option {
+	return func(o *Options) error {
+		if b && o.objNameLen > 0 {
+			return errors.New("obj.len and obj.randlen cannot be used together")
+		}
+		o.randObjLen = b
 		return nil
 	}
 }

@@ -120,6 +120,9 @@ func New(opts ...Option) (Source, error) {
 	if options.src == nil {
 		return nil, errors.New("internal error: generator Source was nil")
 	}
+	if err := options.validate(); err != nil {
+		return nil, err
+	}
 	return options.src(options)
 }
 
@@ -131,6 +134,9 @@ func SizeFn(opts ...Option) (func(rng *rand.Rand) int64, error) {
 		if err := ofn(&options); err != nil {
 			return nil, err
 		}
+	}
+	if err := options.validate(); err != nil {
+		return nil, err
 	}
 	return options.getSize, nil
 }
@@ -146,6 +152,9 @@ func NewFn(opts ...Option) (func() Source, error) {
 	}
 	if options.src == nil {
 		return nil, errors.New("internal error: generator Source was nil")
+	}
+	if err := options.validate(); err != nil {
+		return nil, err
 	}
 
 	return func() Source {

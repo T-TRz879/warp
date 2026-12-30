@@ -41,6 +41,14 @@ var genFlags = []cli.Flag{
 		Name:  "obj.randsize",
 		Usage: "Randomize size of objects so they will be up to the specified size",
 	},
+	cli.IntFlag{
+		Name:  "obj.len",
+		Usage: "Set a fixed object name length (including prefix). Cannot be used with --obj.randlen",
+	},
+	cli.BoolFlag{
+		Name:  "obj.randlen",
+		Usage: "Randomize object name length between 1 and 1024. Cannot be used with --obj.len",
+	},
 }
 
 // newGenSource returns a new generator
@@ -69,6 +77,12 @@ func genOptions(ctx *cli.Context, sizeField string) []generator.Option {
 	opts := []generator.Option{
 		generator.WithCustomPrefix(ctx.String("prefix")),
 		generator.WithPrefixSize(prefixSize),
+	}
+	if ctx.IsSet("obj.len") {
+		opts = append(opts, generator.WithObjNameLength(ctx.Int("obj.len")))
+	}
+	if ctx.Bool("obj.randlen") {
+		opts = append(opts, generator.WithRandomObjNameLength(true))
 	}
 	if strings.IndexRune(ctx.String(sizeField), ':') > 0 {
 		if _, err := hist.ParseCSV(ctx.String(sizeField)); err != nil {

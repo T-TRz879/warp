@@ -331,6 +331,15 @@ The average object size will be close to `--obj.size` multiplied by 0.179151.
 
 To get a value for `--obj.size` multiply the desired average object size by 5.582 to get a maximum value.
 
+#### Object Name Length
+
+By default, object names use the original format and length.
+
+`--obj.len=N` sets a fixed object name length of `N`, including the thread prefix.
+`--obj.randlen` randomizes the object name length between 1 and 1024, including the thread prefix.
+The two flags cannot be used together.
+Object names always keep the `<counter>.<random>.rnd` format; only the length of the random part is adjusted.
+
 #### Bucketed File Size
 
 The `--obj.size` parameter accepts a string value whose format can describe size buckets.

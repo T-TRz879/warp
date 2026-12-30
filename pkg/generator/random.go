@@ -149,10 +149,14 @@ func newRandom(o Options) (Source, error) {
 
 func (r *randomSrc) Object() *Object {
 	n := r.counter.Add(1)
-	var nBuf [16]byte
-	randASCIIBytes(nBuf[:], r.rng)
 	r.obj.Size = r.o.getSize(r.rng)
-	r.obj.setName(fmt.Sprintf("%d.%s.rnd", n, string(nBuf[:])))
+	if r.o.objNameLen > 0 || r.o.randObjLen {
+		r.obj.setName(r.o.getObjectName(n, r.obj.Prefix, r.rng))
+	} else {
+		var nBuf [16]byte
+		randASCIIBytes(nBuf[:], r.rng)
+		r.obj.setName(fmt.Sprintf("%d.%s.rnd", n, string(nBuf[:])))
+	}
 
 	r.source.ResetSize(r.obj.Size)
 	r.source.lastByte.Store(nil)
